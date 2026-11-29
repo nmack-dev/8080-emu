@@ -178,7 +178,7 @@ impl Cpu {
 
     pub fn get_rp16(&mut self, pair: &RegPair) -> u16 {
         let (lo, hi) = self.get_rp8(pair);
-        ((hi << 8) & lo) as u16
+        u16::from_le_bytes([lo, hi])
     }
 
     pub fn fetch8<B: Bus>(&mut self, bus: &mut B) -> u8 {
@@ -273,7 +273,7 @@ impl Cpu {
             Opcode::DCX => {
                 let rp = disassemble_rp(op);
                 let rp_val = self.get_rp16(&rp);
-                self.set_rp16(&rp, rp_val - 1);
+                self.set_rp16(&rp, rp_val.wrapping_sub(1));
                 5 // CYCLES
             }
             Opcode::RLC => {
@@ -430,5 +430,166 @@ mod tests {
         cpu.step(&mut bus);
 
         assert_eq!(cpu.get_rp8(&RegPair::HL), (0x00, 0x00));
+    }
+
+    #[test]
+    fn register_pairs_round_trip_16_bit_values() {
+        let mut cpu = Cpu::new();
+
+        for (pair, value) in [
+            (RegPair::BC, 0x1234),
+            (RegPair::DE, 0x5678),
+            (RegPair::HL, 0x9ABC),
+            (RegPair::SP, 0xDEF0),
+        ] {
+            cpu.set_rp16(&pair, value);
+
+            assert_eq!(cpu.get_rp16(&pair), value);
+        }
+    }
+
+    #[test]
+    fn mvi_c_loads_immediate_byte_and_advances_past_operand() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x0E, 0xA5, 0x00]); // MVI C, 0xA5; NOP
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 7);
+        assert_eq!(cpu.pc, 0x0002);
+        assert_eq!(cpu.c, 0xA5);
+    }
+
+    #[test]
+    fn inr_b_wraps_to_zero_and_preserves_carry() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x04]); // INR B
+        cpu.b = 0xFF;
+        cpu.set_cy(true);
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 5);
+        assert_eq!(cpu.pc, 0x0001);
+        assert_eq!(cpu.b, 0x00);
+        assert!(cpu.get_cy());
+    }
+
+    #[test]
+    fn dcr_c_wraps_to_ff_and_preserves_carry() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x0D]); // DCR C
+        cpu.c = 0x00;
+        cpu.set_cy(false);
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 5);
+        assert_eq!(cpu.pc, 0x0001);
+        assert_eq!(cpu.c, 0xFF);
+        assert!(!cpu.get_cy());
+    }
+
+    #[test]
+    fn ldax_b_loads_a_from_address_in_bc() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x0A]); // LDAX B
+        bus.load(0x1234, &[0xA5]);
+        cpu.set_rp16(&RegPair::BC, 0x1234);
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 7);
+        assert_eq!(cpu.pc, 0x0001);
+        assert_eq!(cpu.a, 0xA5);
+        assert_eq!(cpu.get_rp16(&RegPair::BC), 0x1234);
+    }
+
+    #[test]
+    fn ldax_d_loads_a_from_address_in_de() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x1A]); // LDAX D
+        bus.load(0x5678, &[0x3C]);
+        cpu.set_rp16(&RegPair::DE, 0x5678);
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 7);
+        assert_eq!(cpu.pc, 0x0001);
+        assert_eq!(cpu.a, 0x3C);
+    }
+
+    #[test]
+    fn dad_b_carries_from_low_byte_into_high_byte() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x09]); // DAD B
+        cpu.set_rp16(&RegPair::HL, 0x12FF);
+        cpu.set_rp16(&RegPair::BC, 0x0001);
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 10);
+        assert_eq!(cpu.pc, 0x0001);
+        assert_eq!(cpu.get_rp16(&RegPair::HL), 0x1300);
+    }
+
+    #[test]
+    fn dad_b_wraps_at_16_bits() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x09]); // DAD B
+        cpu.set_rp16(&RegPair::HL, 0xFFFF);
+        cpu.set_rp16(&RegPair::BC, 0x0001);
+
+        cpu.step(&mut bus);
+
+        assert_eq!(cpu.get_rp16(&RegPair::HL), 0x0000);
+    }
+
+    #[test]
+    fn dcx_d_borrows_from_high_byte() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x1B]); // DCX D
+        cpu.set_rp16(&RegPair::DE, 0x1200);
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 5);
+        assert_eq!(cpu.pc, 0x0001);
+        assert_eq!(cpu.get_rp16(&RegPair::DE), 0x11FF);
+    }
+
+    #[test]
+    fn dcx_h_wraps_around_at_zero() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x2B]); // DCX H
+
+        cpu.step(&mut bus);
+
+        assert_eq!(cpu.get_rp16(&RegPair::HL), 0xFFFF);
+    }
+
+    #[test]
+    fn lxi_fetches_little_endian_operand_across_address_wrap() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0xFFFE, &[0x21]); // LXI H, 0x1234
+        bus.load(0xFFFF, &[0x34]);
+        bus.load(0x0000, &[0x12]);
+        cpu.pc = 0xFFFE;
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 10);
+        assert_eq!(cpu.get_rp16(&RegPair::HL), 0x1234);
+        assert_eq!(cpu.pc, 0x0001);
     }
 }
