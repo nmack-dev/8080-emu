@@ -9,6 +9,15 @@ struct Flags {
     pub cy: bool,
 }
 
+#[derive(Debug, PartialEq)]
+enum FlagID {
+    S,
+    Z,
+    AC,
+    P,
+    CY,
+}
+
 pub struct Cpu {
     sp: u16,
     pc: u16,
@@ -64,6 +73,44 @@ impl Cpu {
             flags: 0x00,
         }
     }
+
+    fn set_f(&mut self, f: FlagID, val: bool) {
+        let mut loc_flags = Flags::from(self.flags);
+
+        match f {
+            FlagID::S  => loc_flags.s  = val,
+            FlagID::Z  => loc_flags.z  = val,
+            FlagID::AC => loc_flags.ac = val,
+            FlagID::P  => loc_flags.p  = val,
+            FlagID::CY => loc_flags.cy = val,
+        }
+
+        self.flags = u8::from(loc_flags);
+    }
+
+    pub fn set_s(&mut self, val: bool) {self.set_f(FlagID::S, val)}
+    pub fn set_z(&mut self, val: bool) {self.set_f(FlagID::Z, val)}
+    pub fn set_ac(&mut self, val: bool) {self.set_f(FlagID::AC, val)}
+    pub fn set_p(&mut self, val: bool) {self.set_f(FlagID::P, val)}
+    pub fn set_cy(&mut self, val: bool) {self.set_f(FlagID::CY, val)}
+
+    fn get_f(&mut self, f: FlagID) -> bool {
+        let mut loc_flags = Flags::from(self.flags);
+
+        match f {
+            FlagID::S  => loc_flags.s,
+            FlagID::Z  => loc_flags.z,
+            FlagID::AC => loc_flags.ac,
+            FlagID::P  => loc_flags.p,
+            FlagID::CY => loc_flags.cy,
+        }
+    }
+
+    pub fn get_s(&mut self) -> bool {self.get_f(FlagID::S)}
+    pub fn get_z(&mut self) -> bool {self.get_f(FlagID::Z)}
+    pub fn get_ac(&mut self) -> bool {self.get_f(FlagID::AC)}
+    pub fn get_p(&mut self) -> bool {self.get_f(FlagID::P)}
+    pub fn get_cy(&mut self) -> bool {self.get_f(FlagID::CY)}
 
     pub fn set_r(&mut self, reg: &Reg, val: u8) {
         match reg {
@@ -236,15 +283,15 @@ impl Cpu {
                 // set a1->a7 to a0->a6
                 a_val = a_val << 1;
                 // set a0 to cy
-                let mut local_flags = Flags::from(self.flags);
-                a_val = a_val | u8::from(local_flags.cy);
+                let cy = self.get_cy();
+                a_val = a_val | u8::from(cy);
 
                 // set a register
                 self.set_r(&Reg::A, a_val);
                 
                 // set cy to a7
-                local_flags.cy = a7 != 0;
-                self.flags = u8::from(local_flags);
+                self.set_cy(a7 != 0);
+
                 4 // CYCLES
             }
             Opcode::RRC => {
@@ -255,15 +302,14 @@ impl Cpu {
                 a_val = a_val >> 1;
                 
                 // set a7 to cy
-                let mut local_flags = Flags::from(self.flags);
-                a_val = a_val | (u8::from(local_flags.cy) << 7);
+                let cy = self.get_cy();
+                a_val = a_val | (u8::from(cy) << 7);
 
                 // set a register
                 self.set_r(&Reg::A, a_val);
 
                 // set cy to a0
-                local_flags.cy = a0 != 0;
-                self.flags = u8::from(local_flags);
+                self.set_cy(a0 != 0);
 
                 4 // CYCLES
             }
