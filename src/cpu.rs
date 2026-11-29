@@ -37,8 +37,8 @@ impl From<Flags> for u8 {
     fn from(f: Flags) -> u8 {
         (f.s as u8) << 7
             | (f.z  as u8) << 6
-            | (f.ac as u8) << 5
-            | (f.p  as u8) << 4
+            | (f.ac as u8) << 4
+            | (f.p  as u8) << 2
             | 0x02 // bit 1 is always 1
             | (f.cy as u8)
     }
@@ -277,39 +277,30 @@ impl Cpu {
                 5 // CYCLES
             }
             Opcode::RLC => {
-                let mut a_val = self.get_r(&Reg::A);
-                let a7 = (a_val >> 7) & 0x1;
-                
-                // set a1->a7 to a0->a6
-                a_val = a_val << 1;
-                // set a0 to cy
-                let cy = self.get_cy();
-                a_val = a_val | u8::from(cy);
+                let a_val = self.get_r(&Reg::A);
+                let a7 = a_val & 0x80 != 0;
 
-                // set a register
-                self.set_r(&Reg::A, a_val);
-                
-                // set cy to a7
-                self.set_cy(a7 != 0);
+                self.set_r(&Reg::A, a_val.rotate_left(1));
+                self.set_cy(a7);
 
                 4 // CYCLES
             }
             Opcode::RRC => {
-                let mut a_val = self.get_r(&Reg::A);
-                let a0 = a_val & 0x01;
+                let a_val = self.get_r(&Reg::A);
+                let a0 = a_val & 0x01 != 0;
 
-                // a0->a6 = a1->a7
-                a_val = a_val >> 1;
-                
-                // set a7 to cy
-                let cy = self.get_cy();
-                a_val = a_val | (u8::from(cy) << 7);
+                self.set_r(&Reg::A, a_val.rotate_right(1));
+                self.set_cy(a0);
 
-                // set a register
+                4 // CYCLES
+            }
+            Opcode::RAL => {
+                // TODO probably wrong
+                let a_val = self.get_r(&Reg::A).rotate_left(1);
+                let a7 = a_val & 0x80 != 0;
+
                 self.set_r(&Reg::A, a_val);
-
-                // set cy to a0
-                self.set_cy(a0 != 0);
+                self.set_cy(a7);
 
                 4 // CYCLES
             }
@@ -491,6 +482,48 @@ mod tests {
         assert_eq!(cpu.pc, 0x0001);
         assert_eq!(cpu.c, 0xFF);
         assert!(!cpu.get_cy());
+    }
+
+    #[test]
+    fn rlc_circularly_rotates_and_ignores_incoming_carry() {
+        for (a, initial_flags, expected_a, expected_flags) in [
+            (0x81, 0x92, 0x03, 0x93), // bit 7 wraps to bit 0; carry was clear
+            (0x02, 0x47, 0x04, 0x46), // incoming carry is not rotated into bit 0
+        ] {
+            let mut cpu = Cpu::new();
+            let mut bus = FlatBus::new();
+            bus.load(0x0000, &[0x07]); // RLC
+            cpu.a = a;
+            cpu.flags = initial_flags;
+
+            let cycles = cpu.step(&mut bus);
+
+            assert_eq!(cycles, 4);
+            assert_eq!(cpu.pc, 0x0001);
+            assert_eq!(cpu.a, expected_a);
+            assert_eq!(cpu.flags, expected_flags);
+        }
+    }
+
+    #[test]
+    fn rrc_circularly_rotates_and_ignores_incoming_carry() {
+        for (a, initial_flags, expected_a, expected_flags) in [
+            (0x81, 0x92, 0xC0, 0x93), // bit 0 wraps to bit 7; carry was clear
+            (0x02, 0x47, 0x01, 0x46), // incoming carry is not rotated into bit 7
+        ] {
+            let mut cpu = Cpu::new();
+            let mut bus = FlatBus::new();
+            bus.load(0x0000, &[0x0F]); // RRC
+            cpu.a = a;
+            cpu.flags = initial_flags;
+
+            let cycles = cpu.step(&mut bus);
+
+            assert_eq!(cycles, 4);
+            assert_eq!(cpu.pc, 0x0001);
+            assert_eq!(cpu.a, expected_a);
+            assert_eq!(cpu.flags, expected_flags);
+        }
     }
 
     #[test]
