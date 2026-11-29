@@ -1,6 +1,14 @@
 use crate::bus::Bus;
 use crate::disassembler::{Opcode, Reg, RegPair, disassemble_ddd, disassemble_op, disassemble_rp};
 
+struct Flags {
+    pub s: bool,
+    pub z: bool,
+    pub ac: bool, 
+    pub p: bool,
+    pub cy: bool,
+}
+
 pub struct Cpu {
     sp: u16,
     pc: u16,
@@ -14,6 +22,29 @@ pub struct Cpu {
     l: u8,
 
     flags: u8,
+}
+
+impl From<Flags> for u8 {
+    fn from(f: Flags) -> u8 {
+        (f.s as u8) << 7
+            | (f.z  as u8) << 6
+            | (f.ac as u8) << 5
+            | (f.p  as u8) << 4
+            | 0x02 // bit 1 is always 1
+            | (f.cy as u8)
+    }
+}
+
+impl From<u8> for Flags {
+    fn from(b: u8) -> Self {
+        Flags {
+            s:  b & 0x80 != 0,
+            z:  b & 0x40 != 0,
+            ac: b & 0x10 != 0,
+            p:  b & 0x04 != 0,
+            cy: b & 0x01 != 0,
+        }
+    }
 }
 
 impl Cpu {
@@ -199,9 +230,41 @@ impl Cpu {
                 5 // CYCLES
             }
             Opcode::RLC => {
-                let mut a_val = self.a;
-                // bsl...? and then bitset carry flag?
-                // which bit is the carry flag???
+                let mut a_val = self.get_r(&Reg::A);
+                let a7 = (a_val >> 7) & 0x1;
+                
+                // set a1->a7 to a0->a6
+                a_val = a_val << 1;
+                // set a0 to cy
+                let mut local_flags = Flags::from(self.flags);
+                a_val = a_val | u8::from(local_flags.cy);
+
+                // set a register
+                self.set_r(&Reg::A, a_val);
+                
+                // set cy to a7
+                local_flags.cy = a7 != 0;
+                self.flags = u8::from(local_flags);
+                4 // CYCLES
+            }
+            Opcode::RRC => {
+                let mut a_val = self.get_r(&Reg::A);
+                let a0 = a_val & 0x01;
+
+                // a0->a6 = a1->a7
+                a_val = a_val >> 1;
+                
+                // set a7 to cy
+                let mut local_flags = Flags::from(self.flags);
+                a_val = a_val | (u8::from(local_flags.cy) << 7);
+
+                // set a register
+                self.set_r(&Reg::A, a_val);
+
+                // set cy to a0
+                local_flags.cy = a0 != 0;
+                self.flags = u8::from(local_flags);
+
                 4 // CYCLES
             }
             _ => {
