@@ -295,12 +295,45 @@ impl Cpu {
                 4 // CYCLES
             }
             Opcode::RAL => {
-                // TODO probably wrong
                 let a_val = self.get_r(&Reg::A).rotate_left(1);
                 let a7 = a_val & 0x80 != 0;
+                let old_cy = self.get_cy() as u8;
 
-                self.set_r(&Reg::A, a_val);
+                self.set_r(&Reg::A, (a_val << 1) | old_cy);
                 self.set_cy(a7);
+
+                4 // CYCLES
+            }
+            Opcode::RAR => {
+                let a_val = self.get_r(&Reg::A);
+                let a0 = a_val & 0x01 != 0;
+                let old_cy = self.get_cy() as u8;
+
+                self.set_r(&Reg::A, (a_val >> 1) | (old_cy << 7));
+                self.set_cy(a0);
+
+                4 // CYCLES
+            }
+            Opcode::SHLD => {
+                let rp = disassemble_op(op);
+                let addr = self.fetch16(bus);
+                let (lo, hi) = self.get_rp8(&RegPair::HL);
+
+                bus.write(addr, lo);
+                bus.write(addr.wrapping_add(1), hi);
+
+                16 // CYCLES
+            }
+            Opcode::DAA => {
+                let a = self.get_r(&Reg::A);
+
+                if ((a & 0x07) > 9) | (self.get_ac() == true) {
+                    self.set_r(&Reg::A, a.wrapping_add(6));
+                }
+
+                if (((a >> 3) & 0x0F) > 9) | (self.get_cy() == true) {
+                    self.set_r(&Reg::A, a.wrapping_add(0x60));
+                }
 
                 4 // CYCLES
             }
