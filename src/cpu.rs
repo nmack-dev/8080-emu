@@ -326,14 +326,33 @@ impl Cpu {
             }
             Opcode::DAA => {
                 let a = self.get_r(&Reg::A);
-
+                
                 if ((a & 0x07) > 9) | (self.get_ac() == true) {
                     self.set_r(&Reg::A, a.wrapping_add(6));
                 }
-
+                
                 if (((a >> 3) & 0x0F) > 9) | (self.get_cy() == true) {
                     self.set_r(&Reg::A, a.wrapping_add(0x60));
                 }
+                
+                4 // CYCLES
+            }
+            Opcode::LHLD => {
+                let addr = self.fetch16(bus);
+                let lo = bus.read(addr);
+                let hi = bus.read(addr.wrapping_add(1));
+                self.set_rp8(&RegPair::HL, lo, hi);
+
+                16 // CYCLES
+            }
+            Opcode::STA => {
+                let addr = self.fetch16(bus);
+                bus.write(addr, self.a);
+
+                13 // CYCLES
+            }
+            Opcode::CMA => {
+                self.a = !self.a;
 
                 4 // CYCLES
             }
@@ -428,6 +447,71 @@ mod tests {
 
         assert_eq!(cycles, 7);
         assert_eq!(bus.read(0x2000), 0x99);
+    }
+
+    #[test]
+    fn lhld_loads_l_and_h_from_consecutive_memory_addresses() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x2A, 0x34, 0x12]); // LHLD 0x1234
+        bus.load(0x1234, &[0x5A, 0xA5]);
+        cpu.set_rp16(&RegPair::HL, 0xFFFF);
+        cpu.flags = 0xD7;
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 16);
+        assert_eq!(cpu.pc, 0x0003);
+        assert_eq!(cpu.get_rp16(&RegPair::HL), 0xA55A);
+        assert_eq!(cpu.flags, 0xD7); // LHLD does not affect flags
+    }
+
+    #[test]
+    fn lhld_wraps_the_second_memory_read_at_the_end_of_address_space() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x1000, &[0x2A, 0xFF, 0xFF]); // LHLD 0xFFFF
+        bus.load(0xFFFF, &[0x34]);
+        bus.load(0x0000, &[0x12]);
+        cpu.pc = 0x1000;
+
+        cpu.step(&mut bus);
+
+        assert_eq!(cpu.get_rp16(&RegPair::HL), 0x1234);
+        assert_eq!(cpu.pc, 0x1003);
+    }
+
+    #[test]
+    fn sta_writes_a_to_the_immediate_address() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x32, 0x34, 0x12]); // STA 0x1234
+        cpu.a = 0xA5;
+        cpu.flags = 0xD7;
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 13);
+        assert_eq!(cpu.pc, 0x0003);
+        assert_eq!(bus.read(0x1234), 0xA5);
+        assert_eq!(cpu.a, 0xA5);
+        assert_eq!(cpu.flags, 0xD7); // STA does not affect flags
+    }
+
+    #[test]
+    fn cma_complements_accumulator_without_changing_flags() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x2F]); // CMA
+        cpu.a = 0x5A;
+        cpu.flags = 0xD7;
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 4);
+        assert_eq!(cpu.pc, 0x0001);
+        assert_eq!(cpu.a, 0xA5);
+        assert_eq!(cpu.flags, 0xD7); // CMA does not affect flags
     }
 
     #[test]

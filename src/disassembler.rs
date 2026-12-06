@@ -315,6 +315,7 @@ mod tests {
         let cases = [
             // 0 operand bytes
             (0x00, Opcode::NOP, 0),
+            (0x2F, Opcode::CMA, 0),
             (0xC9, Opcode::RET, 0),
             (0x41, Opcode::MOV, 0),
             (0xC7, Opcode::RST, 0),
@@ -329,6 +330,8 @@ mod tests {
             (0xC2, Opcode::JCC, 2),
             (0xCD, Opcode::CALL, 2),
             (0x22, Opcode::SHLD, 2),
+            (0x2A, Opcode::LHLD, 2),
+            (0x32, Opcode::STA, 2),
         ];
 
         for (byte, opcode, operand_len) in cases {
