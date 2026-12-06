@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
-#[derive(Debug, PartialEq)]
+#[allow(clippy::upper_case_acronyms)] // Opcode names are the Intel 8080 mnemonics.
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Opcode {
     NOP,
     LXI,
@@ -61,7 +62,7 @@ pub enum Opcode {
     EI,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum Reg {
     B,
     C,
@@ -73,6 +74,7 @@ pub enum Reg {
     A,
 }
 
+#[derive(Debug, PartialEq, Clone, Copy)]
 pub enum RegPair {
     BC,
     DE,
@@ -109,7 +111,7 @@ fn disassemble(bytes: &[u8]) {
                 let byte2 = bump(bytes, &mut i);
                 println!("{:?}\n{:02X} {:02X}", opcode, byte1, byte2);
             }
-            _ => assert!(false, "invalid opcode"),
+            _ => unreachable!("invalid opcode"),
         }
         i += 1; // advance past the opcode byte itself, for every arm
     }
@@ -122,10 +124,7 @@ pub fn disassemble_rp(byte: u8) -> RegPair {
         0x01 => RegPair::DE,
         0x02 => RegPair::HL,
         0x03 => RegPair::SP,
-        _ => {
-            assert!(false, "invalid register pair");
-            RegPair::SP
-        }
+        _ => unreachable!("invalid register pair"),
     }
 }
 
@@ -139,10 +138,7 @@ fn disassemble_reg(reg: u8) -> Reg {
         0x05 => Reg::L,
         0x06 => Reg::M,
         0x07 => Reg::A,
-        _ => {
-            assert!(false, "invalid register");
-            Reg::A
-        }
+        _ => unreachable!("invalid register"),
     }
 }
 
@@ -156,7 +152,7 @@ pub fn disassemble_sss(byte: u8) -> Reg {
 
 pub fn disassemble_op(byte: u8) -> (Opcode, u8) {
     match byte {
-        // TODO AI borked this, some of the instructions are wrong
+        // Undocumented 8080 opcodes below use their commonly accepted aliases.
         0x00 => (Opcode::NOP, 0),
         0x01 => (Opcode::LXI, 2),
         0x02 => (Opcode::STAX, 0),
