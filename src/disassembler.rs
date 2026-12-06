@@ -61,7 +61,7 @@ pub enum Opcode {
     EI,
 }
 
-#[derive(PartialEq)]
+#[derive(Debug, PartialEq)]
 pub enum Reg {
     B,
     C,
@@ -129,8 +129,7 @@ pub fn disassemble_rp(byte: u8) -> RegPair {
     }
 }
 
-pub fn disassemble_ddd(byte: u8) -> Reg {
-    let reg = (byte >> 3) & 0x7;
+fn disassemble_reg(reg: u8) -> Reg {
     match reg {
         0x00 => Reg::B,
         0x01 => Reg::C,
@@ -145,6 +144,14 @@ pub fn disassemble_ddd(byte: u8) -> Reg {
             Reg::A
         }
     }
+}
+
+pub fn disassemble_ddd(byte: u8) -> Reg {
+    disassemble_reg((byte >> 3) & 0x7)
+}
+
+pub fn disassemble_sss(byte: u8) -> Reg {
+    disassemble_reg(byte & 0x7)
 }
 
 pub fn disassemble_op(byte: u8) -> (Opcode, u8) {
@@ -316,6 +323,8 @@ mod tests {
             // 0 operand bytes
             (0x00, Opcode::NOP, 0),
             (0x2F, Opcode::CMA, 0),
+            (0x37, Opcode::STC, 0),
+            (0x3F, Opcode::CMC, 0),
             (0xC9, Opcode::RET, 0),
             (0x41, Opcode::MOV, 0),
             (0xC7, Opcode::RST, 0),
@@ -332,6 +341,7 @@ mod tests {
             (0x22, Opcode::SHLD, 2),
             (0x2A, Opcode::LHLD, 2),
             (0x32, Opcode::STA, 2),
+            (0x3A, Opcode::LDA, 2),
         ];
 
         for (byte, opcode, operand_len) in cases {
@@ -344,6 +354,14 @@ mod tests {
         assert_eq!(disassemble_op(0x87), (Opcode::ADD, 0));
         assert_eq!(disassemble_op(0x88), (Opcode::ADC, 0));
         assert_eq!(disassemble_op(0xBF), (Opcode::CMP, 0));
+    }
+
+    #[test]
+    fn mov_register_fields_decode_destination_and_source() {
+        assert_eq!(disassemble_ddd(0x41), Reg::B);
+        assert_eq!(disassemble_sss(0x41), Reg::C);
+        assert_eq!(disassemble_ddd(0x7E), Reg::A);
+        assert_eq!(disassemble_sss(0x7E), Reg::M);
     }
 
     #[test]

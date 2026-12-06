@@ -1,10 +1,12 @@
 use crate::bus::Bus;
-use crate::disassembler::{Opcode, Reg, RegPair, disassemble_ddd, disassemble_op, disassemble_rp};
+use crate::disassembler::{
+    Opcode, Reg, RegPair, disassemble_ddd, disassemble_op, disassemble_rp, disassemble_sss,
+};
 
 struct Flags {
     pub s: bool,
     pub z: bool,
-    pub ac: bool, 
+    pub ac: bool,
     pub p: bool,
     pub cy: bool,
 }
@@ -47,10 +49,10 @@ impl From<Flags> for u8 {
 impl From<u8> for Flags {
     fn from(b: u8) -> Self {
         Flags {
-            s:  b & 0x80 != 0,
-            z:  b & 0x40 != 0,
+            s: b & 0x80 != 0,
+            z: b & 0x40 != 0,
             ac: b & 0x10 != 0,
-            p:  b & 0x04 != 0,
+            p: b & 0x04 != 0,
             cy: b & 0x01 != 0,
         }
     }
@@ -74,43 +76,67 @@ impl Cpu {
         }
     }
 
+    pub fn set_pc(&mut self, pc: u16) {
+        self.pc = pc;
+    }
+
     fn set_f(&mut self, f: FlagID, val: bool) {
         let mut loc_flags = Flags::from(self.flags);
 
         match f {
-            FlagID::S  => loc_flags.s  = val,
-            FlagID::Z  => loc_flags.z  = val,
+            FlagID::S => loc_flags.s = val,
+            FlagID::Z => loc_flags.z = val,
             FlagID::AC => loc_flags.ac = val,
-            FlagID::P  => loc_flags.p  = val,
+            FlagID::P => loc_flags.p = val,
             FlagID::CY => loc_flags.cy = val,
         }
 
         self.flags = u8::from(loc_flags);
     }
 
-    pub fn set_s(&mut self, val: bool) {self.set_f(FlagID::S, val)}
-    pub fn set_z(&mut self, val: bool) {self.set_f(FlagID::Z, val)}
-    pub fn set_ac(&mut self, val: bool) {self.set_f(FlagID::AC, val)}
-    pub fn set_p(&mut self, val: bool) {self.set_f(FlagID::P, val)}
-    pub fn set_cy(&mut self, val: bool) {self.set_f(FlagID::CY, val)}
+    pub fn set_s(&mut self, val: bool) {
+        self.set_f(FlagID::S, val)
+    }
+    pub fn set_z(&mut self, val: bool) {
+        self.set_f(FlagID::Z, val)
+    }
+    pub fn set_ac(&mut self, val: bool) {
+        self.set_f(FlagID::AC, val)
+    }
+    pub fn set_p(&mut self, val: bool) {
+        self.set_f(FlagID::P, val)
+    }
+    pub fn set_cy(&mut self, val: bool) {
+        self.set_f(FlagID::CY, val)
+    }
 
     fn get_f(&mut self, f: FlagID) -> bool {
         let mut loc_flags = Flags::from(self.flags);
 
         match f {
-            FlagID::S  => loc_flags.s,
-            FlagID::Z  => loc_flags.z,
+            FlagID::S => loc_flags.s,
+            FlagID::Z => loc_flags.z,
             FlagID::AC => loc_flags.ac,
-            FlagID::P  => loc_flags.p,
+            FlagID::P => loc_flags.p,
             FlagID::CY => loc_flags.cy,
         }
     }
 
-    pub fn get_s(&mut self) -> bool {self.get_f(FlagID::S)}
-    pub fn get_z(&mut self) -> bool {self.get_f(FlagID::Z)}
-    pub fn get_ac(&mut self) -> bool {self.get_f(FlagID::AC)}
-    pub fn get_p(&mut self) -> bool {self.get_f(FlagID::P)}
-    pub fn get_cy(&mut self) -> bool {self.get_f(FlagID::CY)}
+    pub fn get_s(&mut self) -> bool {
+        self.get_f(FlagID::S)
+    }
+    pub fn get_z(&mut self) -> bool {
+        self.get_f(FlagID::Z)
+    }
+    pub fn get_ac(&mut self) -> bool {
+        self.get_f(FlagID::AC)
+    }
+    pub fn get_p(&mut self) -> bool {
+        self.get_f(FlagID::P)
+    }
+    pub fn get_cy(&mut self) -> bool {
+        self.get_f(FlagID::CY)
+    }
 
     pub fn set_r(&mut self, reg: &Reg, val: u8) {
         match reg {
@@ -326,15 +352,15 @@ impl Cpu {
             }
             Opcode::DAA => {
                 let a = self.get_r(&Reg::A);
-                
+
                 if ((a & 0x07) > 9) | (self.get_ac() == true) {
                     self.set_r(&Reg::A, a.wrapping_add(6));
                 }
-                
+
                 if (((a >> 3) & 0x0F) > 9) | (self.get_cy() == true) {
                     self.set_r(&Reg::A, a.wrapping_add(0x60));
                 }
-                
+
                 4 // CYCLES
             }
             Opcode::LHLD => {
@@ -351,10 +377,50 @@ impl Cpu {
 
                 13 // CYCLES
             }
+            Opcode::LDA => {
+                let addr = self.fetch16(bus);
+                self.a = bus.read(addr);
+
+                13 // CYCLES
+            }
             Opcode::CMA => {
                 self.a = !self.a;
 
                 4 // CYCLES
+            }
+            Opcode::STC => {
+                self.set_cy(true);
+
+                4 // CYCLES
+            }
+            Opcode::CMC => {
+                let carry = self.get_cy();
+                self.set_cy(!carry);
+
+                4 // CYCLES
+            }
+            Opcode::MOV => {
+                let dst = disassemble_ddd(op);
+                let src = disassemble_sss(op);
+                let value = if src == Reg::M {
+                    let addr = self.get_rp16(&RegPair::HL);
+                    bus.read(addr)
+                } else {
+                    self.get_r(&src)
+                };
+
+                if dst == Reg::M {
+                    let addr = self.get_rp16(&RegPair::HL);
+                    bus.write(addr, value);
+                } else {
+                    self.set_r(&dst, value);
+                }
+
+                if dst == Reg::M || src == Reg::M {
+                    7 // CYCLES
+                } else {
+                    5 // CYCLES
+                }
             }
             _ => {
                 assert!(false, "unimplemented instruction!");
@@ -499,6 +565,23 @@ mod tests {
     }
 
     #[test]
+    fn lda_loads_a_from_the_immediate_address_without_changing_flags() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x3A, 0x34, 0x12]); // LDA 0x1234
+        bus.load(0x1234, &[0xA5]);
+        cpu.a = 0x11;
+        cpu.flags = 0xD7;
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 13);
+        assert_eq!(cpu.pc, 0x0003);
+        assert_eq!(cpu.a, 0xA5);
+        assert_eq!(cpu.flags, 0xD7); // LDA does not affect flags
+    }
+
+    #[test]
     fn cma_complements_accumulator_without_changing_flags() {
         let mut cpu = Cpu::new();
         let mut bus = FlatBus::new();
@@ -512,6 +595,92 @@ mod tests {
         assert_eq!(cpu.pc, 0x0001);
         assert_eq!(cpu.a, 0xA5);
         assert_eq!(cpu.flags, 0xD7); // CMA does not affect flags
+    }
+
+    #[test]
+    fn stc_sets_carry_without_changing_other_flags() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x37]); // STC
+        cpu.flags = 0xD6;
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 4);
+        assert_eq!(cpu.pc, 0x0001);
+        assert_eq!(cpu.flags, 0xD7);
+    }
+
+    #[test]
+    fn cmc_complements_only_the_carry_flag() {
+        for (initial_flags, expected_flags) in [(0xD6, 0xD7), (0xD7, 0xD6)] {
+            let mut cpu = Cpu::new();
+            let mut bus = FlatBus::new();
+            bus.load(0x0000, &[0x3F]); // CMC
+            cpu.flags = initial_flags;
+
+            let cycles = cpu.step(&mut bus);
+
+            assert_eq!(cycles, 4);
+            assert_eq!(cpu.pc, 0x0001);
+            assert_eq!(cpu.flags, expected_flags);
+        }
+    }
+
+    #[test]
+    fn mov_register_to_register_copies_value_without_changing_flags() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x41]); // MOV B, C
+        cpu.b = 0x12;
+        cpu.c = 0xA5;
+        cpu.flags = 0xD7;
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 5);
+        assert_eq!(cpu.pc, 0x0001);
+        assert_eq!(cpu.b, 0xA5);
+        assert_eq!(cpu.c, 0xA5);
+        assert_eq!(cpu.flags, 0xD7);
+    }
+
+    #[test]
+    fn mov_from_memory_reads_the_byte_at_hl() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x7E]); // MOV A, M
+        bus.load(0x1234, &[0x5A]);
+        cpu.set_rp16(&RegPair::HL, 0x1234);
+        cpu.flags = 0xD7;
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 7);
+        assert_eq!(cpu.pc, 0x0001);
+        assert_eq!(cpu.a, 0x5A);
+        assert_eq!(cpu.get_rp16(&RegPair::HL), 0x1234);
+        assert_eq!(cpu.flags, 0xD7);
+    }
+
+    #[test]
+    fn mov_to_memory_writes_the_register_value_at_hl() {
+        let mut cpu = Cpu::new();
+        let mut bus = FlatBus::new();
+        bus.load(0x0000, &[0x77]); // MOV M, A
+        bus.load(0x1234, &[0x00]);
+        cpu.a = 0xC3;
+        cpu.set_rp16(&RegPair::HL, 0x1234);
+        cpu.flags = 0xD7;
+
+        let cycles = cpu.step(&mut bus);
+
+        assert_eq!(cycles, 7);
+        assert_eq!(cpu.pc, 0x0001);
+        assert_eq!(bus.read(0x1234), 0xC3);
+        assert_eq!(cpu.a, 0xC3);
+        assert_eq!(cpu.get_rp16(&RegPair::HL), 0x1234);
+        assert_eq!(cpu.flags, 0xD7);
     }
 
     #[test]
